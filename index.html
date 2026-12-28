@@ -1,0 +1,1613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentry by Sisco Ask: see what’s leaking</title>
+<meta name="author" content="Sisco Ask">
+<meta name="description" content="Browser-based security toolkit: AWS policy and CloudTrail checks, file inspection and encrypted steganography.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230B1220'/%3E%3Cpath d='M12 3l8 3.5v6c0 5-3.4 8.6-8 10.5-4.6-1.9-8-5.5-8-10.5v-6L12 3z' fill='%234FD1C5'/%3E%3Ccircle cx='12' cy='11.3' r='2.6' fill='%230B1220'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0B1220;
+    --panel:#111C30;
+    --panel-2:#16233B;
+    --raised:#1B2A45;
+    --text:#E7ECF6;
+    --muted:#8695B3;
+    --dim:#546081;
+    --hairline:#233151;
+    --accent:#4FD1C5;
+    --accent-dim:rgba(79,209,197,0.14);
+    --warn:#F5A623;
+    --warn-dim:rgba(245,166,35,0.14);
+    --danger:#F2556E;
+    --danger-dim:rgba(242,85,110,0.14);
+    --violet:#9A8CFF;
+    --violet-dim:rgba(154,140,255,0.14);
+    --font-display:'Space Grotesk',sans-serif;
+    --font-body:'Inter',sans-serif;
+    --font-mono:'IBM Plex Mono',monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgba(79,209,197,0.05), transparent 60%),
+      radial-gradient(900px 500px at -5% 90%, rgba(154,140,255,0.05), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font-family:var(--font-body);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+    position:relative;
+  }
+  body::before{
+    content:"";
+    position:fixed;inset:0;
+    pointer-events:none;
+    opacity:0.035;
+    z-index:0;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  ::selection{background:var(--accent);color:#08131a;}
+  button{font-family:inherit;}
+  input,textarea{font-family:var(--font-mono);}
+
+  .app{
+    display:grid;
+    grid-template-columns:248px 1fr;
+    min-height:100vh;
+    position:relative;
+    z-index:1;
+  }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar{
+    background:var(--panel);
+    border-right:1px solid var(--hairline);
+    padding:22px 14px;
+    display:flex;
+    flex-direction:column;
+    gap:22px;
+  }
+  .brand{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:0 8px;
+  }
+  .brand-mark{
+    width:30px;height:30px;flex:none;
+    border-radius:8px;
+    background:linear-gradient(155deg, var(--accent), #2a8f86);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .brand-mark svg{width:16px;height:16px;}
+  .brand-name{
+    font-family:var(--font-display);
+    font-weight:700;
+    font-size:17px;
+    letter-spacing:0.01em;
+  }
+  .brand-sub{
+    font-size:10.5px;
+    color:var(--muted);
+    font-family:var(--font-mono);
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    margin-top:1px;
+  }
+  .brand-tagline{
+    font-size:11px;
+    color:var(--dim);
+    padding:0 8px;
+    line-height:1.5;
+    font-style:italic;
+  }
+
+  .nav-group-label{
+    font-family:var(--font-mono);
+    font-size:10px;
+    letter-spacing:0.12em;
+    text-transform:uppercase;
+    color:var(--dim);
+    padding:0 10px;
+    margin-bottom:6px;
+  }
+  .nav{display:flex;flex-direction:column;gap:2px;}
+  .nav-item{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:9px 10px;
+    border-radius:8px;
+    color:var(--muted);
+    cursor:pointer;
+    font-size:13.5px;
+    font-weight:500;
+    border:1px solid transparent;
+    transition:background .12s ease, color .12s ease, border-color .12s ease;
+  }
+  .nav-item svg{width:15px;height:15px;flex:none;opacity:0.85;}
+  .nav-item:hover{background:var(--panel-2);color:var(--text);}
+  .nav-item.active{
+    background:var(--accent-dim);
+    color:var(--accent);
+    border-color:rgba(79,209,197,0.25);
+  }
+  .nav-item.active svg{opacity:1;}
+  .nav-item.conceal.active{
+    background:var(--violet-dim);
+    color:var(--violet);
+    border-color:rgba(154,140,255,0.3);
+  }
+
+  .sidebar-foot{
+    margin-top:auto;
+    border-top:1px solid var(--hairline);
+    padding-top:14px;
+    font-family:var(--font-mono);
+    font-size:10.5px;
+    color:var(--dim);
+    line-height:1.6;
+    padding-left:10px;
+  }
+  .pulse-dot{
+    width:6px;height:6px;border-radius:50%;
+    background:var(--accent);
+    display:inline-block;
+    margin-right:6px;
+    box-shadow:0 0 0 0 rgba(79,209,197,0.6);
+    animation:pulse 2.4s infinite;
+  }
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(79,209,197,0.45);}
+    70%{box-shadow:0 0 0 6px rgba(79,209,197,0);}
+    100%{box-shadow:0 0 0 0 rgba(79,209,197,0);}
+  }
+
+  /* ---------- Posture strip ---------- */
+  .posture-strip{
+    position:sticky;top:0;z-index:5;
+    background:rgba(17,28,48,0.9);
+    backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--hairline);
+    padding:12px 42px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex-wrap:wrap;
+  }
+  .posture-label{
+    font-family:var(--font-mono);font-size:10.5px;letter-spacing:0.08em;text-transform:uppercase;
+    color:var(--dim);margin-right:4px;
+  }
+  .posture-chip{
+    display:flex;align-items:center;gap:6px;
+    font-family:var(--font-mono);font-size:11.5px;
+    padding:5px 10px;border-radius:20px;
+    background:var(--panel-2);border:1px solid var(--hairline);color:var(--dim);
+  }
+  .posture-chip .dot{width:6px;height:6px;border-radius:50%;background:var(--dim);}
+  .posture-chip.set{color:var(--text);border-color:var(--hairline);}
+  .posture-chip.good .dot{background:var(--accent);}
+  .posture-chip.warn .dot{background:var(--warn);}
+  .posture-chip.bad .dot{background:var(--danger);}
+  .posture-export{
+    margin-left:auto;
+    background:none;border:1px solid var(--hairline);color:var(--muted);
+    font-family:var(--font-mono);font-size:11px;padding:6px 12px;border-radius:8px;cursor:pointer;
+  }
+  .posture-export:hover{color:var(--text);border-color:var(--muted);}
+
+  /* ---------- Main ---------- */
+  main{padding:30px 42px 60px;max-width:900px;}
+  .panel-head{margin-bottom:26px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;}
+  .eyebrow{
+    font-family:var(--font-mono);
+    font-size:11px;
+    letter-spacing:0.1em;
+    text-transform:uppercase;
+    color:var(--accent);
+    margin-bottom:8px;
+  }
+  .eyebrow.conceal{color:var(--violet);}
+  h1{
+    font-family:var(--font-display);
+    font-size:27px;
+    font-weight:600;
+    margin:0 0 8px;
+    letter-spacing:-0.01em;
+  }
+  .panel-desc{color:var(--muted);font-size:14.5px;line-height:1.6;max-width:60ch;}
+
+  .card{
+    background:var(--panel);
+    border:1px solid var(--hairline);
+    border-radius:14px;
+    padding:22px 24px;
+    margin-bottom:18px;
+  }
+  label{
+    display:flex;align-items:center;gap:6px;
+    font-family:var(--font-mono);
+    font-size:11px;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    color:var(--muted);
+    margin-bottom:8px;
+  }
+  .field-row{display:flex;gap:10px;flex-wrap:wrap;}
+  .field-row > div{flex:1;min-width:160px;}
+
+  input[type=text], input[type=password], textarea, select{
+    width:100%;
+    background:var(--panel-2);
+    border:1px solid var(--hairline);
+    color:var(--text);
+    border-radius:8px;
+    padding:11px 12px;
+    font-size:13.5px;
+    outline:none;
+    transition:border-color .12s ease;
+  }
+  input:focus, textarea:focus, select:focus{border-color:var(--accent);}
+  textarea{resize:vertical;min-height:92px;line-height:1.55;}
+  input::placeholder, textarea::placeholder{color:var(--dim);}
+
+  .pw-wrap{position:relative;}
+  .pw-toggle{
+    position:absolute;right:8px;top:50%;transform:translateY(-50%);
+    background:none;border:none;color:var(--muted);cursor:pointer;
+    font-family:var(--font-mono);font-size:10.5px;letter-spacing:0.06em;
+    padding:6px 8px;text-transform:uppercase;
+  }
+  .pw-toggle:hover{color:var(--text);}
+
+  .btn{
+    background:var(--accent);
+    color:#08161a;
+    border:none;
+    border-radius:8px;
+    padding:11px 18px;
+    font-weight:600;
+    font-size:13.5px;
+    cursor:pointer;
+    font-family:var(--font-body);
+    transition:filter .12s ease, transform .08s ease;
+  }
+  .btn:hover{filter:brightness(1.08);}
+  .btn:active{transform:translateY(1px);}
+  .btn-ghost{
+    background:transparent;
+    border:1px solid var(--hairline);
+    color:var(--text);
+  }
+  .btn-ghost:hover{border-color:var(--muted);filter:none;}
+  .btn-violet{background:var(--violet);color:#0d0a24;}
+  .btn-row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;}
+  .btn[disabled]{opacity:0.5;cursor:not-allowed;}
+
+  .qmark{
+    width:15px;height:15px;border-radius:50%;
+    background:var(--panel-2);border:1px solid var(--hairline);color:var(--muted);
+    font-size:10px;line-height:1;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;
+    font-family:var(--font-mono);
+    text-transform:none;
+    letter-spacing:0;
+  }
+  .qmark:hover{color:var(--accent);border-color:var(--accent);}
+
+  .meter-block{margin-top:18px;}
+  .meter-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;}
+  .meter-label{font-family:var(--font-mono);font-size:11px;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);}
+  .meter-value{font-family:var(--font-mono);font-size:13px;font-weight:600;}
+  .meter-ticks{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;height:16px;}
+  .tick{border-radius:2px;background:var(--hairline);}
+  .tick.on{background:var(--tick-color, var(--accent));}
+  .meter-readout{margin-top:10px;font-family:var(--font-mono);font-size:12.5px;color:var(--muted);line-height:1.7;}
+  .lvl-danger{--tick-color:var(--danger);}
+  .lvl-warn{--tick-color:var(--warn);}
+  .lvl-good{--tick-color:var(--accent);}
+  .lvl-violet{--tick-color:var(--violet);}
+
+  .result-block{margin-top:16px;display:none;}
+  .result-block.show{display:block;}
+
+  .finding{
+    display:flex;gap:12px;align-items:flex-start;
+    padding:11px 0;border-top:1px solid var(--hairline);font-size:13px;
+  }
+  .finding:first-child{border-top:none;}
+  .finding-icon{
+    width:20px;height:20px;flex:none;border-radius:6px;
+    display:flex;align-items:center;justify-content:center;margin-top:1px;
+  }
+  .finding-icon svg{width:11px;height:11px;}
+  .finding-icon.pass{background:var(--accent-dim);color:var(--accent);}
+  .finding-icon.warn{background:var(--warn-dim);color:var(--warn);}
+  .finding-icon.fail{background:var(--danger-dim);color:var(--danger);}
+  .finding-title{font-weight:600;font-size:13.5px;margin-bottom:2px;}
+  .finding-desc{color:var(--muted);font-size:12.5px;line-height:1.55;}
+
+  .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:16px;}
+  .stat{background:var(--panel-2);border:1px solid var(--hairline);border-radius:10px;padding:13px 14px;}
+  .stat-label{font-family:var(--font-mono);font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:var(--dim);margin-bottom:6px;}
+  .stat-value{font-family:var(--font-mono);font-size:15px;font-weight:600;color:var(--text);word-break:break-all;}
+
+  .hint{font-size:12px;color:var(--dim);margin-top:10px;line-height:1.6;}
+  .hint code{background:var(--panel-2);padding:1px 5px;border-radius:4px;font-size:11px;}
+
+  .status-line{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:12.5px;color:var(--muted);margin-top:14px;}
+  .status-line.err{color:var(--danger);}
+  .status-line.ok{color:var(--accent);}
+  .spinner{width:12px;height:12px;border-radius:50%;border:2px solid var(--hairline);border-top-color:var(--accent);animation:spin .7s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  .grade-badge{
+    font-family:var(--font-display);font-size:34px;font-weight:700;
+    width:64px;height:64px;border-radius:14px;
+    display:flex;align-items:center;justify-content:center;flex:none;
+  }
+
+  .ioc-groups{display:flex;flex-direction:column;gap:14px;margin-top:16px;}
+  .ioc-group-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;}
+  .ioc-count{font-family:var(--font-mono);font-size:11px;color:var(--dim);}
+  .ioc-copy{background:none;border:1px solid var(--hairline);color:var(--muted);font-family:var(--font-mono);font-size:10.5px;padding:4px 9px;border-radius:6px;cursor:pointer;}
+  .ioc-copy:hover{color:var(--text);border-color:var(--muted);}
+  .ioc-list{display:flex;flex-wrap:wrap;gap:6px;}
+  .ioc-chip{font-family:var(--font-mono);font-size:11.5px;background:var(--panel-2);border:1px solid var(--hairline);padding:5px 9px;border-radius:6px;color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+  .table{width:100%;border-collapse:collapse;margin-top:14px;}
+  .table td{font-family:var(--font-mono);font-size:12.5px;padding:8px 0;border-top:1px solid var(--hairline);}
+  .table td:first-child{color:var(--muted);width:44%;}
+  .table td:last-child{color:var(--text);font-weight:600;}
+  .table tr:first-child td{border-top:none;}
+
+  .view{display:none;}
+  .view.active{display:block;animation:fade .25s ease;}
+  @keyframes fade{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+
+  .subtabs{display:flex;gap:8px;margin-bottom:18px;}
+  .subtab{
+    padding:8px 16px;border-radius:8px;background:var(--panel);border:1px solid var(--hairline);
+    color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;
+  }
+  .subtab.active{background:var(--violet-dim);color:var(--violet);border-color:rgba(154,140,255,0.3);}
+  .subview{display:none;}
+  .subview.active{display:block;}
+
+  .drop-zone{
+    border:1.5px dashed var(--hairline);
+    border-radius:12px;
+    padding:24px;
+    text-align:center;
+    cursor:pointer;
+    transition:border-color .12s ease, background .12s ease;
+    position:relative;
+  }
+  .drop-zone:hover, .drop-zone.drag{border-color:var(--violet);background:rgba(154,140,255,0.05);}
+  .drop-zone input{position:absolute;inset:0;opacity:0;cursor:pointer;}
+  .drop-zone-text{font-size:13px;color:var(--muted);}
+  .drop-zone-sub{font-family:var(--font-mono);font-size:11px;color:var(--dim);margin-top:4px;}
+  .img-preview{margin-top:16px;display:flex;gap:14px;align-items:center;}
+  .img-preview img{width:88px;height:88px;object-fit:cover;border-radius:10px;border:1px solid var(--hairline);}
+  .img-preview-meta{font-family:var(--font-mono);font-size:12px;color:var(--muted);line-height:1.7;}
+
+  .char-count{font-family:var(--font-mono);font-size:11.5px;color:var(--muted);margin-top:6px;text-align:right;}
+  .char-count.over{color:var(--danger);}
+
+  .reveal-output{
+    margin-top:16px;background:var(--panel-2);border:1px solid var(--hairline);border-radius:10px;
+    padding:16px;font-family:var(--font-mono);font-size:13.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;
+  }
+
+  .modal-overlay{
+    position:fixed;inset:0;background:rgba(5,9,16,0.7);backdrop-filter:blur(3px);
+    display:none;align-items:center;justify-content:center;z-index:50;padding:20px;
+  }
+  .modal-overlay.show{display:flex;}
+  .modal{
+    background:var(--panel);border:1px solid var(--hairline);border-radius:14px;
+    max-width:420px;width:100%;padding:24px;position:relative;
+  }
+  .modal-close{
+    position:absolute;top:14px;right:14px;background:none;border:none;color:var(--muted);
+    cursor:pointer;font-size:18px;line-height:1;padding:4px;
+  }
+  .modal-close:hover{color:var(--text);}
+  .modal-title{font-family:var(--font-display);font-size:17px;font-weight:600;margin:0 0 12px;padding-right:20px;}
+  .modal-body{font-size:13.5px;color:var(--text);line-height:1.65;margin-bottom:14px;}
+  .modal-analogy{
+    font-size:13px;color:var(--muted);background:var(--panel-2);border-left:2px solid var(--accent);
+    padding:10px 12px;border-radius:0 8px 8px 0;line-height:1.6;
+  }
+
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  input[type=file]{width:100%;color:var(--muted);margin-bottom:14px;font-size:13px;}
+  .drop-zone input[type=file]{margin:0;}
+  .cap{height:6px;background:var(--hairline);border-radius:3px;margin-bottom:18px;overflow:hidden;}
+  .cap i{display:block;height:100%;width:0;}
+  a.btn{text-decoration:none;overflow-wrap:anywhere;}
+  .finding>div:last-child{min-width:0;overflow-wrap:anywhere;}
+  .credit{margin-top:32px;font-size:13px;color:var(--muted);}
+  .credit a{color:var(--accent);}
+  .app>*{min-width:0;}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+
+  input[type=file]::file-selector-button{font:600 13px var(--font-body);color:#0d0a24;background:var(--violet);border:0;border-radius:8px;padding:10px 16px;margin-right:12px;cursor:pointer;}
+  input[type=file]::file-selector-button:hover{filter:brightness(1.1);}
+  input[type=file]{padding:12px;border:1.5px dashed var(--hairline);border-radius:12px;cursor:pointer;}
+  .drop-zone input[type=file]{padding:0;border:0;}
+  .mbar,.scrim{display:none;}
+  .notice{font-size:12.5px;color:var(--warn);background:var(--warn-dim);padding:10px 14px;border-radius:8px;margin-bottom:18px;}
+  @media (min-width:781px){.sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;}}
+  @media (max-width:780px){
+    .app{display:block;z-index:auto;}
+    .mbar{display:flex;position:sticky;top:0;z-index:20;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;background:var(--panel);border-bottom:1px solid var(--hairline);font:600 15px var(--font-display);}
+    .mbar button{background:var(--panel-2);border:1px solid var(--hairline);color:var(--text);border-radius:8px;width:42px;height:40px;font-size:20px;}
+    .sidebar{position:fixed;z-index:40;top:0;bottom:0;left:0;width:min(280px,84vw);overflow-y:auto;transform:translateX(-100%);visibility:hidden;transition:transform .2s,visibility .2s;}
+    .menu-open .sidebar{transform:none;visibility:visible;}
+    .menu-open .scrim{display:block;position:fixed;inset:0;z-index:30;background:rgba(5,9,16,.65);}
+    .menu-open{overflow:hidden;}
+    .nav-item{padding:12px 10px;}
+    main{padding:20px 16px 40px;}
+    .posture-strip{position:static;padding:10px 16px;flex-wrap:nowrap;overflow-x:auto;}
+    .posture-label{display:none;}
+    .posture-chip,.posture-export{flex:none;margin-left:0;}
+    .card{padding:16px;}
+    input[type=text],input[type=password],textarea{font-size:16px;}
+  }
+</style>
+</head>
+<body>
+
+<header class="mbar"><button id="menu" aria-label="Open menu" aria-expanded="false">&#9776;</button><span id="mtitle">IAM &amp; S3 policy</span></header><div class="scrim" id="scrim"></div>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 2l8 3.5v6c0 5-3.4 8.6-8 10.5-4.6-1.9-8-5.5-8-10.5v-6L12 2z" stroke="#08131a" stroke-width="2" stroke-linejoin="round"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">Sentry</div>
+        <div class="brand-sub">Security Utility Suite</div>
+      </div>
+    </div>
+    <div class="brand-tagline">Find the signal. Hide the signal.</div>
+
+    <div>
+      <div class="nav-group-label">Cloud</div><div class="nav"><div class="nav-item active" data-view="iam" tabindex="0" role="button">IAM &amp; S3 policy</div><div class="nav-item " data-view="trail" tabindex="0" role="button">CloudTrail triage</div></div></div><div><div class="nav-group-label">Assess</div>
+      <div class="nav">
+        <div class="nav-item" data-view="breach">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/><path d="M9.5 12l2 2 3.5-4"/></svg>
+          Password check
+        </div>
+        <div class="nav-item" data-view="headers">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 14h4"/></svg>
+          Security Headers
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="nav-group-label">Conceal</div>
+      <div class="nav">
+        <div class="nav-item conceal" data-view="stego">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="10" r="1.6" fill="currentColor" stroke="none"/><path d="M4 17l5-5 3 3 4-5 4 5"/></svg>
+          Steganography
+        </div><div class="nav-item conceal" data-view="inspect" tabindex="0" role="button">File inspector</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="nav-group-label">Utilities</div>
+      <div class="nav">
+        <div class="nav-item" data-view="cidr">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8.1 7.1L11 16M15.9 7.1L13 16M8.4 6h7.2"/></svg>
+          CIDR Calculator
+        </div>
+        <div class="nav-item" data-view="ioc">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h13"/><circle cx="19" cy="12" r="1.6"/></svg>
+          IOC Extractor
+        </div><div class="nav-item " data-view="guide" tabindex="0" role="button">How it works</div><div class="nav-item " data-view="about" tabindex="0" role="button">Threat model</div>
+      </div>
+    </div>
+
+    <div class="sidebar-foot">
+      <span class="pulse-dot"></span>runs client-side<br>nothing is stored — close<br>the tab and it's gone<br>built by <a href="https://siscoask.vercel.app" style="color:var(--accent)">Sisco Ask</a>
+    </div>
+  </aside>
+
+  <div>
+    <div class="posture-strip">
+      <span class="posture-label">Posture</span>
+      <div class="posture-chip" id="chip-password"><span class="dot"></span>Password: not checked</div>
+      <div class="posture-chip" id="chip-breach"><span class="dot"></span>Breach: not checked</div>
+      <div class="posture-chip" id="chip-headers"><span class="dot"></span>Headers: not checked</div>
+      <button class="posture-export" id="export-report">Export report</button>
+    </div>
+
+  <main>
+
+    <!-- PASSWORD STRENGTH -->
+    <section class="view active" id="view-iam"><div class="panel-head"><div><h1>IAM and S3 policy analyzer</h1><p class="panel-desc">Paste a JSON policy to find over-broad access and how to tighten it.</p></div></div><div class="card"><label for="iam-in">Policy JSON</label><textarea id="iam-in" rows="10" spellcheck="false" placeholder='{"Version":"2012-10-17","Statement":[...]}'></textarea><div class="btn-row"><button class="btn" id="iam-run">Analyze policy</button><button class="btn btn-ghost" id="iam-sample">Load sample</button></div><div id="iam-out" aria-live="polite"></div></div></section>
+<section class="view" id="view-trail"><div class="panel-head"><div><h1>CloudTrail triage</h1><p class="panel-desc">Paste CloudTrail events (a Records file, an array or one event per line) to surface the risky ones.</p></div></div><div class="card"><label for="trail-in">CloudTrail JSON</label><textarea id="trail-in" rows="10" spellcheck="false" placeholder='{"Records":[...]}'></textarea><div class="btn-row"><button class="btn" id="trail-run">Triage events</button><button class="btn btn-ghost" id="trail-sample">Load sample</button></div><div id="trail-out" aria-live="polite"></div></div></section>
+<section class="view" id="view-inspect"><div class="panel-head"><div><h1>File inspector</h1><p class="panel-desc">See what a file gives away: location, camera details, a false extension or extra data after the image ends.</p></div></div><div class="card"><label for="insp-file">File to inspect (tap, or drop one on the box)</label><input type="file" id="insp-file"><div id="insp-out" aria-live="polite"></div><div class="btn-row"><a class="btn btn-ghost" id="insp-map" target="_blank" rel="noopener" hidden>Open location in Google Maps</a><button class="btn btn-violet" id="insp-strip" hidden>Download copy without metadata</button></div></div></section>
+<section class="view" id="view-about"><div class="panel-head"><div><h1>Threat model</h1><p class="panel-desc">What this tool can and cannot do for you.</p></div></div><div class="card"><h3>What Sentry protects</h3><p class="panel-desc">Hidden content is encrypted with AES-256-GCM (PBKDF2, 150,000 rounds), including file names. Files and pasted text are processed in your browser.</p><h3>What it does not hide</h3><p class="panel-desc">Bits are written in order behind a readable length header, so steganalysis can tell something is there. Files too big for the pixels are attached after the image, which is easier still to spot. Encryption protects the content, not its existence.</p><h3>What leaves your device</h3><p class="panel-desc">Breach check sends 5 characters of a SHA-1 hash to Have I Been Pwned. Fonts load from Google Fonts.</p><h3>Out of scope</h3><p class="panel-desc">A compromised device, weak passwords and apps that recompress images. Analyzer results are rule-based hints, not a full audit.</p></div></section>
+<section class="view" id="view-guide"><div class="panel-head"><div><h1>How it works</h1><p class="panel-desc">Every tool, in everyday words.</p></div></div><div class="card"><h3>IAM and S3 policy</h3><p class="panel-desc">A policy is the rulebook for who can do what in AWS. Paste it in and Sentry points out rules that give away too much, like handing someone every key in the building.</p><h3>CloudTrail triage</h3><p class="panel-desc">CloudTrail is AWS’s activity diary. Paste entries and the worrying ones come first, such as someone switching off the cameras (logging).</p><h3>Password check</h3><p class="panel-desc">How hard is your password to guess, and has it leaked before? Type it in for the strength, then press the button to check known leaks. The password itself is never sent.</p><h3>Security headers</h3><p class="panel-desc">Instructions a website gives your browser to protect visitors. Paste them in to get a grade from A to F and what is missing.</p><h3>Steganography</h3><p class="panel-desc">Hiding things inside a picture, locked with a password. Choose a picture, add files or a message, set a password and download. The other person needs that exact file and the password.</p><h3>File inspector</h3><p class="panel-desc">Photos and videos can carry hidden notes: the device, the date, the place. Choose a file to see them. You can download a clean copy of a photo before sharing it.</p><h3>CIDR calculator</h3><p class="panel-desc">A network is like a street, and each device is a house on it. Enter something like 192.168.1.0/24 to see the first and last house and how many fit.</p><h3>IOC extractor</h3><p class="panel-desc">IOCs are clues of an attack: addresses, links and file fingerprints. Paste messy logs and it sorts the clues into neat lists.</p><h3>Threat model</h3><p class="panel-desc">The honest small print. Read it to see what Sentry protects and what it cannot.</p><h3>Export report</h3><p class="panel-desc">A summary of your results. Press the button at the top to copy it.</p></div></section>
+<!-- BREACH CHECK -->
+    <section class="view" id="view-breach">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">Assess</div>
+          <h1>Password check</h1>
+          <p class="panel-desc">Checks a password against the Have I Been Pwned range API using <button class="qmark" data-term="kanon">?</button> k-anonymity: only the first 5 characters of the SHA-1 hash ever leave your browser, never the password itself.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <label for="pw-input">Password to analyze <button class="qmark" data-term="entropy">?</button></label>
+        <div class="pw-wrap">
+          <input type="password" id="pw-input" placeholder="Type or paste a password…" autocomplete="off" spellcheck="false">
+          <button class="pw-toggle" id="pw-toggle">Show</button>
+        </div>
+
+        <div class="meter-block">
+          <div class="meter-top">
+            <span class="meter-label">Strength</span>
+            <span class="meter-value" id="pw-strength-label">—</span>
+          </div>
+          <div class="meter-ticks" id="pw-meter"></div>
+        </div>
+
+        <div class="result-block" id="pw-results">
+          <div class="stat-grid">
+            <div class="stat"><div class="stat-label">Entropy</div><div class="stat-value" id="pw-entropy">—</div></div>
+            <div class="stat"><div class="stat-label">Pool size</div><div class="stat-value" id="pw-pool">—</div></div>
+            <div class="stat"><div class="stat-label">Offline crack (10¹⁰/s)</div><div class="stat-value" id="pw-crack-offline">—</div></div>
+            <div class="stat"><div class="stat-label">Throttled (10/s)</div><div class="stat-value" id="pw-crack-online">—</div></div>
+          </div>
+          <div id="pw-findings" style="margin-top:6px;"></div>
+        </div>
+      </div>
+    <div class="card">
+        <div class="btn-row">
+          <button class="btn" id="breach-run">Check breach database</button>
+        </div>
+        <div class="status-line" id="breach-status" style="display:none;"></div>
+
+        <div class="result-block" id="breach-results">
+          <div class="stat-grid">
+            <div class="stat"><div class="stat-label">Status</div><div class="stat-value" id="breach-status-val">—</div></div>
+            <div class="stat"><div class="stat-label">Times seen in breaches</div><div class="stat-value" id="breach-count">—</div></div>
+            <div class="stat"><div class="stat-label">SHA-1 prefix sent</div><div class="stat-value" id="breach-prefix">—</div></div>
+          </div>
+        </div>
+        <p class="hint">Uses <code>api.pwnedpasswords.com/range/&lt;prefix&gt;</code> over HTTPS. If this environment blocks outbound network calls, the request will fail below — the same code works when self-hosted or opened as a local file.</p>
+      </div>
+    </section>
+
+    <!-- SECURITY HEADERS -->
+    <section class="view" id="view-headers">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">Assess</div>
+          <h1>Security Headers Analyzer</h1>
+          <p class="panel-desc">Paste raw response headers — e.g. the output of <code style="font-family:var(--font-mono);background:var(--panel-2);padding:2px 6px;border-radius:4px;">curl -I https://example.com</code> — and get a scored breakdown of what's missing.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <label for="headers-input">Raw response headers <button class="qmark" data-term="hsts">?</button></label>
+        <textarea id="headers-input" rows="8" placeholder="HTTP/1.1 200 OK
+Strict-Transport-Security: max-age=63072000; includeSubDomains
+Content-Type: text/html
+Server: nginx/1.24.0
+..."></textarea>
+        <div class="btn-row">
+          <button class="btn" id="headers-run">Analyze headers</button>
+          <button class="btn btn-ghost" id="headers-sample">Load sample</button>
+        </div>
+
+        <div class="result-block" id="headers-results">
+          <div style="display:flex;align-items:center;gap:16px;margin-top:18px;">
+            <div class="grade-badge" id="headers-grade">–</div>
+            <div>
+              <div class="meter-label" style="margin-bottom:4px;">Header score</div>
+              <div class="meter-value" id="headers-score" style="font-size:18px;">—</div>
+            </div>
+          </div>
+          <div id="headers-findings" style="margin-top:18px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEGANOGRAPHY -->
+    <section class="view" id="view-stego">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow conceal">Conceal</div>
+          <h1>Steganography</h1>
+          <p class="panel-desc">Hide encrypted files or messages inside an ordinary-looking photo using <button class="qmark" data-term="lsb">?</button> LSB encoding, or reveal one that's already hidden. The image looks identical either way — only someone with the password can get the message back.</p>
+        </div>
+      </div>
+
+      <div class="subtabs">
+        <div class="subtab active" data-sub="hide">Hide</div>
+        <div class="subtab" data-sub="reveal">Reveal</div>
+      </div>
+
+      <div class="subview active" id="sub-hide">
+        <div class="card">
+          <label>Cover image (PNG output guaranteed regardless of input format)</label>
+          <div class="drop-zone" id="hide-drop">
+            <input type="file" id="hide-file" accept="image/*">
+            <div class="drop-zone-text">Click or drop an image here</div>
+            <div class="drop-zone-sub">PNG, JPG, or WEBP — output is always PNG</div>
+          </div>
+          <div class="img-preview" id="hide-preview" style="display:none;">
+            <img id="hide-preview-img" alt="Cover image preview">
+            <div class="img-preview-meta" id="hide-preview-meta"></div>
+          </div>
+
+          <div style="margin-top:20px;">
+            <label for="hide-files">Files to hide (any type, including zip)</label><input type="file" id="hide-files" multiple><div id="picked"></div><div class="cap"><i id="cap-bar"></i></div><label for="hide-text">Secret message (optional)</label>
+            <textarea id="hide-text" rows="4" placeholder="What do you want to hide?"></textarea>
+            <div class="char-count" id="hide-char-count">Upload an image to see capacity</div>
+          </div>
+
+          <div style="margin-top:16px;">
+            <label for="hide-password">Password <button class="qmark" data-term="pbkdf2">?</button></label>
+            <div class="pw-wrap">
+              <input type="password" id="hide-password" placeholder="Whoever reveals this will need this password" autocomplete="off">
+              <button class="pw-toggle" id="hide-pw-toggle">Show</button>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-violet" id="hide-run" disabled>Hide in image</button>
+          </div>
+          <div class="status-line" id="hide-status" style="display:none;"></div>
+
+          <div class="result-block" id="hide-results">
+            <div class="img-preview">
+              <img id="hide-result-img" alt="Resulting stego image">
+              <div class="img-preview-meta">
+                Looks identical to the original.<br>
+                <a id="hide-download" href="#" download="sentry-stego.png" style="color:var(--accent);text-decoration:none;font-weight:600;">Download PNG →</a>
+              </div>
+            </div>
+            <p class="hint">Only share the downloaded PNG. Don't re-save it through an app that recompresses images (some chat apps do this) — that would destroy the hidden bits.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="subview" id="sub-reveal">
+        <div class="card">
+          <label>Stego image</label>
+          <div class="drop-zone" id="reveal-drop">
+            <input type="file" id="reveal-file" accept="image/*">
+            <div class="drop-zone-text">Click or drop a Sentry-hidden PNG here</div>
+            <div class="drop-zone-sub">Must be the exact file that Hide generated</div>
+          </div>
+          <div class="img-preview" id="reveal-preview" style="display:none;">
+            <img id="reveal-preview-img" alt="Stego image preview">
+            <div class="img-preview-meta" id="reveal-preview-meta"></div>
+          </div>
+
+          <div style="margin-top:16px;">
+            <label for="reveal-password">Password</label>
+            <div class="pw-wrap">
+              <input type="password" id="reveal-password" placeholder="Password used to hide the message" autocomplete="off">
+              <button class="pw-toggle" id="reveal-pw-toggle">Show</button>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-violet" id="reveal-run" disabled>Reveal contents</button>
+          </div>
+          <div class="status-line" id="reveal-status" style="display:none;"></div>
+
+          <div class="reveal-output" id="reveal-output" style="display:none;"></div><div id="reveal-files" class="btn-row"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CIDR CALCULATOR -->
+    <section class="view" id="view-cidr">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">Utility</div>
+          <h1>CIDR / Subnet Calculator</h1>
+          <p class="panel-desc">Enter an IPv4 address with a prefix length <button class="qmark" data-term="cidr">?</button> to get the network range, broadcast address, and usable host count.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <label for="cidr-input">CIDR notation</label>
+        <input type="text" id="cidr-input" placeholder="e.g. 192.168.1.0/24" spellcheck="false">
+        <div class="btn-row">
+          <button class="btn" id="cidr-run">Calculate</button>
+        </div>
+        <div class="status-line err" id="cidr-error" style="display:none;"></div>
+
+        <div class="result-block" id="cidr-results">
+          <table class="table">
+            <tr><td>Network address</td><td id="cidr-network">—</td></tr>
+            <tr><td>Broadcast address</td><td id="cidr-broadcast">—</td></tr>
+            <tr><td>Subnet mask</td><td id="cidr-mask">—</td></tr>
+            <tr><td>Usable host range</td><td id="cidr-range">—</td></tr>
+            <tr><td>Usable hosts</td><td id="cidr-hosts">—</td></tr>
+            <tr><td>Total addresses</td><td id="cidr-total">—</td></tr>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- IOC EXTRACTOR -->
+    <section class="view" id="view-ioc">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">Utility</div>
+          <h1>IOC / Log Extractor</h1>
+          <p class="panel-desc">Paste raw logs, alerts, or a report, and pull out IP addresses, domains, URLs, emails, hashes, and CVE IDs — deduplicated and grouped.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <label for="ioc-input">Text to scan</label>
+        <textarea id="ioc-input" rows="9" placeholder="Paste a log excerpt, email header, or report text here…"></textarea>
+        <div class="btn-row">
+          <button class="btn" id="ioc-run">Extract indicators</button>
+        </div>
+
+        <div class="result-block" id="ioc-results">
+          <div class="ioc-groups" id="ioc-groups"></div>
+        </div>
+      </div>
+    </section>
+
+  <footer class="credit">Designed and built by <a href="https://siscoask.vercel.app" target="_blank" rel="noopener">Sisco Ask</a>. <a href="https://github.com/siscoask" target="_blank" rel="noopener">GitHub</a></footer>
+  </main>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal">
+    <button class="modal-close" id="modal-close">&times;</button>
+    <h3 class="modal-title" id="modal-title"></h3>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-analogy" id="modal-analogy"></div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id), enc=s=>new TextEncoder().encode(s), dec=b=>new TextDecoder().decode(b);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';
+const F=(level,title,desc)=>({level,title:esc(title),desc:esc(desc)});
+const TERMS = {
+  entropy: {
+    title: 'What is "entropy" here?',
+    body: 'Entropy measures how many guesses an attacker would need, on average, to land on your exact password by brute force. It comes from two things: how many different characters you could have used (lowercase, uppercase, digits, symbols) and how long the password is.',
+    analogy: 'Think of it like a combination lock. A 3-digit lock (000–999) has 1,000 combinations. A 6-digit lock has a million. Entropy is just a way of expressing "how many combinations" as a single number of bits — each extra bit doubles the guesses needed.'
+  },
+  kanon: {
+    title: 'What is "k-anonymity"?',
+    body: 'It is a way to check something against a huge database without revealing exactly what you are checking. Instead of sending your full password (or its full hash) to a server, you send only the first few characters of its hash. The server sends back every entry that starts with those characters, and the matching happens on your side.',
+    analogy: 'Like asking a librarian "do you have any books whose title starts with Har?" instead of "do you have Harry Potter?" — you get a list back and check it yourself, so the librarian never learns exactly which book you wanted.'
+  },
+  hsts: {
+    title: 'What is HSTS?',
+    body: 'Strict-Transport-Security tells a browser "always use HTTPS with this site, never plain HTTP, even if someone links you to the http:// version." Without it, a user\'s very first request (or a downgrade attempt by an attacker) can be intercepted before the browser realizes it should have used HTTPS.',
+    analogy: 'It is like telling your mail carrier "never accept a package for me unless it is signature-required" — even one exception is an opening.'
+  },
+  lsb: {
+    title: 'What is LSB steganography?',
+    body: 'Every pixel in an image is made of color values (red, green, blue), each from 0–255. The "least significant bit" is the smallest, least impactful bit of that number — changing it shifts the color by at most 1 out of 255, invisible to the eye. Steganography replaces those tiny bits, pixel by pixel, with the bits of a hidden message.',
+    analogy: 'Imagine a warehouse of a million nearly-identical boxes. Turning a handful of them slightly sideways spells out a message to someone who knows to look for it — but the warehouse looks completely unchanged to everyone else.'
+  },
+  pbkdf2: {
+    title: 'Why derive a key from the password?',
+    body: 'A typed password is not used directly as an encryption key — it is run through PBKDF2, a function that deliberately takes real computing effort (150,000 rounds here) to turn it into a proper key. This makes password-guessing attacks much slower for an attacker, even if they get the encrypted file.',
+    analogy: 'Like a lock that takes a few seconds to turn even with the right key — barely noticeable for you, but it makes trying thousands of wrong keys per second impractical for an attacker.'
+  },
+  cidr: {
+    title: 'What does "/24" mean?',
+    body: 'The number after the slash is the prefix length — how many bits of the IP address are fixed as the "network" part, leaving the rest free for individual devices. A /24 fixes the first 24 bits, leaving 8 bits (256 addresses) for hosts. A /30 leaves only 4 addresses total.',
+    analogy: 'Think of an IP range like a street address. The network portion is like "123 Main Street" and the host portion is like the apartment number — /24 gives you a whole building of 256 apartments, /30 gives you a duplex.'
+  }
+};
+
+document.querySelectorAll('.qmark').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    const term = TERMS[btn.dataset.term];
+    if(!term) return;
+    document.getElementById('modal-title').textContent = term.title;
+    document.getElementById('modal-body').textContent = term.body;
+    document.getElementById('modal-analogy').textContent = term.analogy;
+    document.getElementById('modal-overlay').classList.add('show');
+  });
+});
+document.getElementById('modal-close').addEventListener('click', ()=>{
+  document.getElementById('modal-overlay').classList.remove('show');
+});
+document.getElementById('modal-overlay').addEventListener('click', (e)=>{
+  if(e.target.id === 'modal-overlay') e.currentTarget.classList.remove('show');
+});
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Escape') document.getElementById('modal-overlay').classList.remove('show');
+});
+
+document.querySelectorAll('.nav-item').forEach(item=>{
+  item.addEventListener('click', ()=>{
+    document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+    item.classList.add('active');
+    document.getElementById('view-'+item.dataset.view).classList.add('active');
+  });
+});
+document.querySelectorAll('.subtab').forEach(tab=>{
+  tab.addEventListener('click', ()=>{
+    document.querySelectorAll('.subtab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.subview').forEach(v=>v.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('sub-'+tab.dataset.sub).classList.add('active');
+  });
+});
+
+const posture = { password: null, breach: null, headers: null };
+
+function setChip(id, level, text){
+  const chip = document.getElementById(id);
+  chip.className = 'posture-chip set ' + level;
+  chip.innerHTML = '<span class="dot"></span>' + text;
+}
+
+document.getElementById('export-report').addEventListener('click', ()=>{
+  const lines = ['SENTRY — SECURITY REPORT', 'Generated: ' + new Date().toLocaleString(), ''];
+  if(posture.password){
+    lines.push('PASSWORD STRENGTH', '  Rating: ' + posture.password.label, '  Entropy: ' + posture.password.entropy.toFixed(1) + ' bits', '');
+  }
+  if(posture.breach){
+    lines.push('BREACH CHECK', '  Status: ' + (posture.breach.found ? ('Found in breaches (' + posture.breach.count + ' times)') : 'Not found'), '');
+  }
+  if(posture.headers){
+    lines.push('SECURITY HEADERS', '  Grade: ' + posture.headers.grade + ' (' + posture.headers.score + '/100)', '');
+  }
+  [['iam-out','IAM / S3 POLICY'],['trail-out','CLOUDTRAIL'],['insp-out','FILE INSPECTOR']].forEach(([id,t])=>{
+    const rows=[...$(id).querySelectorAll('.finding-title')];
+    if(rows.length) lines.push(t, ...rows.map(r=>'  ['+r.closest('.finding').querySelector('.finding-icon').classList[1].toUpperCase()+'] '+r.textContent), '');
+  });
+  if(lines.length===3){
+    lines.push('No checks have been run yet. Use the Assess tools, then export again.');
+  }
+  const text = lines.join('\n');
+  copy(text).then(()=>{
+    const btn = document.getElementById('export-report');
+    const orig = btn.textContent;
+    btn.textContent = 'Copied to clipboard';
+    setTimeout(()=>btn.textContent = orig, 1500);
+  }).catch(()=>{});
+});
+
+function renderTicks(container, percent, level){
+  container.className = 'meter-ticks lvl-' + level;
+  container.innerHTML = '';
+  const total = 24;
+  const on = Math.max(0, Math.min(total, Math.round(percent/100*total)));
+  for(let i=0;i<total;i++){
+    const t = document.createElement('div');
+    t.className = 'tick' + (i<on ? ' on' : '');
+    container.appendChild(t);
+  }
+}
+function fmtNum(n, d){ if(d===undefined) d=1; return n.toLocaleString(undefined, {maximumFractionDigits:d}); }
+function humanTime(seconds){
+  if(seconds < 1) return 'instant';
+  const units = [['century',3153600000],['year',31536000],['day',86400],['hour',3600],['minute',60],['second',1]];
+  for(let i=0;i<units.length;i++){
+    const name = units[i][0], secs = units[i][1];
+    if(seconds >= secs){ const val = seconds/secs; return fmtNum(val,1) + ' ' + (val>=2 ? (name==='century'?'centuries':name+'s') : name); }
+  }
+  return fmtNum(seconds,0)+' seconds';
+}
+function renderFindings(container, findings){
+  container.innerHTML = '';
+  const icons = {
+    pass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 13l4 4L19 7"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 9v4M12 17h.01M10.3 3.9L2.7 18a1.6 1.6 0 001.4 2.4h16a1.6 1.6 0 001.4-2.4L13.7 3.9a1.6 1.6 0 00-2.8 0z"/></svg>',
+    fail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+  };
+  findings.forEach(f=>{
+    const row = document.createElement('div');
+    row.className = 'finding';
+    const icon = f.level==='fail'?icons.fail:(f.level==='warn'?icons.warn:icons.pass);
+    const cls = f.level==='fail'?'fail':(f.level==='warn'?'warn':'pass');
+    row.innerHTML = '<div class="finding-icon '+cls+'">'+icon+'</div><div><div class="finding-title">'+f.title+'</div><div class="finding-desc">'+f.desc+'</div></div>';
+    container.appendChild(row);
+  });
+}
+
+const pwInput = document.getElementById('pw-input');
+const pwToggle = document.getElementById('pw-toggle');
+pwToggle.addEventListener('click', ()=>{
+  pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
+  pwToggle.textContent = pwInput.type === 'password' ? 'Show' : 'Hide';
+});
+
+const COMMON_PASSWORDS = new Set(['password','123456','12345678','qwerty','111111','123456789','12345','1234','1234567','password1','abc123','iloveyou','admin','welcome','monkey','letmein','dragon','master','login','princess','qwerty123','solo','starwars','football','superman','trustno1','000000','passw0rd']);
+
+function analyzePassword(pw){
+  let pool = 0;
+  if(/[a-z]/.test(pw)) pool += 26;
+  if(/[A-Z]/.test(pw)) pool += 26;
+  if(/[0-9]/.test(pw)) pool += 10;
+  if(/[^a-zA-Z0-9]/.test(pw)) pool += 32;
+  pool = pool || 1;
+  const entropy = pw.length * Math.log2(pool);
+  const findings = [];
+  if(pw.length === 0) return null;
+  if(pw.length < 10) findings.push({level:'warn', title:'Short length', desc: pw.length + ' characters — most guidance recommends 12+ for anything important.'});
+  if(COMMON_PASSWORDS.has(pw.toLowerCase())) findings.push({level:'fail', title:'Known common password', desc:'This exact password appears on widely-used common-password lists.'});
+  if(/(.)\1{2,}/.test(pw)) findings.push({level:'warn', title:'Repeated characters', desc:'Contains a character repeated 3+ times in a row, which cuts real entropy.'});
+  const seqAsc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const lower = pw.toLowerCase();
+  let hasSeq = false;
+  for(let i=0;i<lower.length-2;i++){ if(seqAsc.indexOf(lower.slice(i,i+3)) !== -1) hasSeq = true; }
+  if(hasSeq) findings.push({level:'warn', title:'Sequential characters', desc:'Contains a run like "abc" or "234" that pattern-based crackers try first.'});
+  if(/qwerty|asdf|zxcv|1qaz|qazwsx/i.test(pw)) findings.push({level:'warn', title:'Keyboard-walk pattern', desc:'Matches a common keyboard-adjacency pattern.'});
+  if(findings.length === 0) findings.push({level:'pass', title:'No common patterns detected', desc:'No matches against the common-password list, repeats, sequences, or keyboard walks checked here.'});
+
+  const base = lower.replace(/[^a-z]+$/,'').replace(/[@4]/g,'a').replace(/0/g,'o').replace(/3/g,'e').replace(/[1!]/g,'i').replace(/[$5]/g,'s');
+  let score = entropy;
+  if(COMMON_PASSWORDS.has(base) || COMMON_PASSWORDS.has(lower)){ score = Math.min(entropy,20); if(findings[0].level==='pass') findings.shift(); findings.push({level:'fail',title:'Built on a common password',desc:'Adding digits, symbols or swapped letters to a common word is one of the first things crackers try.'}); }
+  let level, label;
+  if(score < 28){ level='danger'; label='Weak'; }
+  else if(score < 45){ level='warn'; label='Fair'; }
+  else if(score < 65){ level='good'; label='Strong'; }
+  else { level='good'; label='Very strong'; }
+  const percent = Math.min(100, score/80*100);
+  return { entropy: score, pool: pool, findings: findings, level: level, label: label, percent: percent };
+}
+
+pwInput.addEventListener('input', ()=>{
+  const pw = pwInput.value;
+  const meter = document.getElementById('pw-meter');
+  const results = document.getElementById('pw-results');
+  const label = document.getElementById('pw-strength-label');
+  if(!pw){
+    renderTicks(meter, 0, 'good');
+    label.textContent = '—';
+    results.classList.remove('show');
+    posture.password = null;
+    setChip('chip-password','', 'Password: not checked');
+    return;
+  }
+  const a = analyzePassword(pw);
+  renderTicks(meter, a.percent, a.level);
+  label.textContent = a.label;
+  results.classList.add('show');
+  document.getElementById('pw-entropy').textContent = fmtNum(a.entropy,1) + ' bits';
+  document.getElementById('pw-pool').textContent = a.pool + ' chars';
+  const guesses = Math.pow(2, a.entropy) / 2;
+  document.getElementById('pw-crack-offline').textContent = humanTime(guesses / 1e10);
+  document.getElementById('pw-crack-online').textContent = humanTime(guesses / 10);
+  renderFindings(document.getElementById('pw-findings'), a.findings);
+
+  posture.password = { label: a.label, entropy: a.entropy };
+  const chipLevel = a.level === 'danger' ? 'bad' : (a.label==='Fair' ? 'warn' : 'good');
+  setChip('chip-password', chipLevel, 'Password: ' + a.label);
+});
+
+const breachInput = pwInput;
+pwInput.addEventListener('input',()=>{ posture.breach=null; setChip('chip-breach','','Breach: not checked'); $('breach-results').classList.remove('show'); $('breach-status').style.display='none'; });
+
+async function sha1Hex(str){
+  const enc = new TextEncoder().encode(str);
+  const buf = await crypto.subtle.digest('SHA-1', enc);
+  const arr = Array.from(new Uint8Array(buf));
+  return arr.map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+}
+
+document.getElementById('breach-run').addEventListener('click', async ()=>{
+  const pw = breachInput.value;
+  const status = document.getElementById('breach-status');
+  const results = document.getElementById('breach-results');
+  results.classList.remove('show');
+  if(!pw){
+    status.style.display = 'flex'; status.className = 'status-line err'; status.innerHTML = 'Enter a password first.';
+    return;
+  }
+  status.style.display = 'flex'; status.className = 'status-line';
+  status.innerHTML = '<span class="spinner"></span> Hashing and querying range API…';
+  try{
+    const hash = await sha1Hex(pw);
+    const prefix = hash.slice(0,5);
+    const suffix = hash.slice(5);
+    const res = await fetch('https://api.pwnedpasswords.com/range/' + prefix);
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    let count = 0;
+    const lines = text.split('\n');
+    for(let i=0;i<lines.length;i++){
+      const parts = lines[i].trim().split(':');
+      if(parts[0] === suffix){ count = parseInt(parts[1],10); break; }
+    }
+    status.style.display = 'none';
+    results.classList.add('show');
+    document.getElementById('breach-prefix').textContent = prefix + '…';
+    document.getElementById('breach-count').textContent = count.toLocaleString();
+    const statusVal = document.getElementById('breach-status-val');
+    if(count > 0){ statusVal.textContent = 'Found in breaches'; statusVal.style.color = 'var(--danger)'; }
+    else { statusVal.textContent = 'Not found'; statusVal.style.color = 'var(--accent)'; }
+    posture.breach = { found: count>0, count: count };
+    setChip('chip-breach', count>0 ? 'bad':'good', 'Breach: ' + (count>0 ? ('found ('+count+')') : 'clean'));
+  }catch(err){
+    status.className = 'status-line err';
+    status.innerHTML = 'Request failed — ' + err.message + '. This environment may block outbound network calls; the same code runs fine self-hosted or as a local file.';
+  }
+});
+
+const HEADER_CHECKS = [
+  { key:'strict-transport-security', weight:20, name:'Strict-Transport-Security',
+    test:function(v){ return v && /max-age=\d+/.test(v) && parseInt((v.match(/max-age=(\d+)/)||[])[1]||'0',10) >= 15552000; },
+    warnTest:function(v){ return !!v; },
+    pass:'Present with a max-age of 180+ days — forces HTTPS on repeat visits.',
+    warn:'Present but max-age is short, or missing includeSubDomains — consider raising it.',
+    fail:'Missing. Without HSTS, a user first visit (and any downgrade attempt) can be intercepted over plain HTTP.' },
+  { key:'content-security-policy', weight:25, name:'Content-Security-Policy',
+    test:function(v){ return !!v; }, pass:'Present — restricts which sources scripts, styles, and frames can load from.',
+    fail:'Missing. CSP is the strongest available mitigation against XSS and data injection.' },
+  { key:'x-content-type-options', weight:10, name:'X-Content-Type-Options',
+    test:function(v){ return v && v.toLowerCase().indexOf('nosniff') !== -1; },
+    pass:'Set to nosniff — stops the browser from MIME-sniffing responses.',
+    fail:'Missing or not "nosniff". Browsers may guess content types in ways that enable stored-XSS via uploads.' },
+  { key:'x-frame-options', weight:15, name:'Clickjacking protection (X-Frame-Options / frame-ancestors)',
+    test:function(v, all){ return (v && /deny|sameorigin/i.test(v)) || (all['content-security-policy'] && /frame-ancestors/i.test(all['content-security-policy'])); },
+    pass:'Framing is restricted via X-Frame-Options or CSP frame-ancestors.',
+    fail:'Missing. The page can be embedded in a hidden iframe on another site for clickjacking.' },
+  { key:'referrer-policy', weight:10, name:'Referrer-Policy',
+    test:function(v){ return !!v; }, pass:'Present — controls how much URL data leaks to other origins on navigation.',
+    fail:'Missing. Full referrer URLs (which can include tokens or paths) may leak to third parties.' },
+  { key:'permissions-policy', weight:10, name:'Permissions-Policy',
+    test:function(v){ return !!v; }, pass:'Present — restricts access to browser features like camera, mic, geolocation.',
+    fail:'Missing. Embedded third-party content can request sensitive browser features by default.' },
+  { key:'server', weight:10, name:'Server / version disclosure',
+    test:function(v){ return !v || !/\d/.test(v); },
+    pass:'No version number disclosed in the Server header.',
+    fail:'Reveals a specific server or version, which narrows down known exploits for an attacker.' }
+];
+
+function parseHeaders(raw){
+  const map = {};
+  raw.split('\n').forEach(function(line){
+    const m = line.match(/^([a-zA-Z-]+):\s*(.*)$/);
+    if(m) map[m[1].toLowerCase()] = m[2].trim();
+  });
+  return map;
+}
+
+document.getElementById('headers-sample').addEventListener('click', ()=>{
+  document.getElementById('headers-input').value =
+"HTTP/1.1 200 OK\nContent-Type: text/html; charset=UTF-8\nStrict-Transport-Security: max-age=31536000\nX-Content-Type-Options: nosniff\nServer: nginx/1.24.0\nReferrer-Policy: no-referrer-when-downgrade";
+});
+
+document.getElementById('headers-run').addEventListener('click', ()=>{
+  const raw = document.getElementById('headers-input').value;
+  const results = document.getElementById('headers-results');
+  if(!raw.trim()){ results.classList.remove('show'); return; }
+  const map = parseHeaders(raw);
+  let earned = 0, total = 0;
+  const findings = [];
+  HEADER_CHECKS.forEach(function(check){
+    total += check.weight;
+    const val = map[check.key];
+    const passed = check.test(val, map);
+    if(passed){ earned += check.weight; findings.push({level:'pass', title:check.name, desc:check.pass}); }
+    else if(check.warnTest && check.warnTest(val, map)){ earned += check.weight * 0.5; findings.push({level:'warn', title:check.name, desc:check.warn}); }
+    else { findings.push({level:'fail', title:check.name, desc:check.fail}); }
+  });
+  const score = Math.round(earned/total*100);
+  let grade, gcolor, gbg;
+  if(score>=90){grade='A';gcolor='var(--accent)';gbg='var(--accent-dim)';}
+  else if(score>=75){grade='B';gcolor='var(--accent)';gbg='var(--accent-dim)';}
+  else if(score>=60){grade='C';gcolor='var(--warn)';gbg='var(--warn-dim)';}
+  else if(score>=40){grade='D';gcolor='var(--warn)';gbg='var(--warn-dim)';}
+  else {grade='F';gcolor='var(--danger)';gbg='var(--danger-dim)';}
+  const badge = document.getElementById('headers-grade');
+  badge.textContent = grade; badge.style.background = gbg; badge.style.color = gcolor;
+  document.getElementById('headers-score').textContent = score + ' / 100';
+  renderFindings(document.getElementById('headers-findings'), findings);
+  results.classList.add('show');
+  posture.headers = { grade: grade, score: score };
+  setChip('chip-headers', score>=75?'good':(score>=40?'warn':'bad'), 'Headers: ' + grade + ' (' + score + '/100)');
+});
+
+function ipToInt(ip){
+  const parts = ip.split('.');
+  if(parts.length !== 4) return null;
+  let n = 0;
+  for(let i=0;i<parts.length;i++){
+    const p = parts[i];
+    if(!/^\d{1,3}$/.test(p)) return null;
+    const v = parseInt(p,10);
+    if(v < 0 || v > 255) return null;
+    n = (n << 8) | v;
+  }
+  return n >>> 0;
+}
+function intToIp(n){ return [(n>>>24)&255, (n>>>16)&255, (n>>>8)&255, n&255].join('.'); }
+
+document.getElementById('cidr-run').addEventListener('click', ()=>{
+  const raw = document.getElementById('cidr-input').value.trim();
+  const err = document.getElementById('cidr-error');
+  const results = document.getElementById('cidr-results');
+  err.style.display = 'none'; results.classList.remove('show');
+  const m = raw.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\/(\d{1,2})$/);
+  if(!m){ err.style.display = 'block'; err.textContent = 'Enter a valid CIDR, e.g. 192.168.1.0/24'; return; }
+  const ip = ipToInt(m[1]);
+  const prefix = parseInt(m[2],10);
+  if(ip === null || prefix < 0 || prefix > 32){ err.style.display = 'block'; err.textContent = 'Invalid IP address or prefix length (0–32).'; return; }
+  const mask = prefix === 0 ? 0 : (0xFFFFFFFF << (32-prefix)) >>> 0;
+  const network = (ip & mask) >>> 0;
+  const broadcast = (network | (~mask >>> 0)) >>> 0;
+  const total = Math.pow(2, 32-prefix);
+  let hostMin, hostMax, usable;
+  if(prefix >= 31){ hostMin = network; hostMax = broadcast; usable = prefix === 32 ? 1 : 2; }
+  else { hostMin = network + 1; hostMax = broadcast - 1; usable = total - 2; }
+  document.getElementById('cidr-network').textContent = intToIp(network) + '/' + prefix;
+  document.getElementById('cidr-broadcast').textContent = intToIp(broadcast);
+  document.getElementById('cidr-mask').textContent = intToIp(mask);
+  document.getElementById('cidr-range').textContent = intToIp(hostMin) + ' – ' + intToIp(hostMax);
+  document.getElementById('cidr-hosts').textContent = usable.toLocaleString();
+  document.getElementById('cidr-total').textContent = total.toLocaleString();
+  results.classList.add('show');
+});
+
+function isValidIp(ip){ return ip.split('.').every(function(o){ return parseInt(o,10) <= 255; }); }
+
+document.getElementById('ioc-run').addEventListener('click', ()=>{
+  const text = document.getElementById('ioc-input').value;
+  const groupsEl = document.getElementById('ioc-groups');
+  const results = document.getElementById('ioc-results');
+  groupsEl.innerHTML = '';
+  const patterns = {
+    'IPv4 addresses': /\b(?:\d{1,3}\.){3}\d{1,3}\b/g,
+    'URLs': /\bhttps?:\/\/[^\s"'<>()]+/gi,
+    'Domains': /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}\b/gi,
+    'Email addresses': /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+    'CVE IDs': /\bCVE-\d{4}-\d{4,7}\b/gi,
+    'SHA-256 hashes': /\b[a-fA-F0-9]{64}\b/g,
+    'SHA-1 hashes': /\b[a-fA-F0-9]{40}\b/g,
+    'MD5 hashes': /\b[a-fA-F0-9]{32}\b/g
+  };
+  const found = {};
+  Object.keys(patterns).forEach(function(label){
+    const re = patterns[label];
+    let matches = (text.match(re) || []);
+    if(label === 'IPv4 addresses') matches = matches.filter(isValidIp);
+    if(label === 'Domains') matches = matches.filter(function(d){ return !isValidIp(d); });
+    const unique = Array.from(new Set(matches));
+    if(unique.length) found[label] = unique;
+  });
+  if(Object.keys(found).length === 0){
+    groupsEl.innerHTML = '<p class="hint">No indicators found in the pasted text.</p>';
+    results.classList.add('show');
+    return;
+  }
+  Object.keys(found).forEach(function(label){
+    const items = found[label];
+    const group = document.createElement('div');
+    const listId = 'ioc-' + label.replace(/\W+/g,'-');
+    let chips = '';
+    items.forEach(function(i){ chips += '<span class="ioc-chip">' + i.replace(/</g,'&lt;') + '</span>'; });
+    group.innerHTML = '<div class="ioc-group-head"><div class="meter-label">'+label+' <span class="ioc-count">('+items.length+')</span></div><button class="ioc-copy" data-copy="'+listId+'">Copy all</button></div><div class="ioc-list" id="'+listId+'">'+chips+'</div>';
+    groupsEl.appendChild(group);
+  });
+  groupsEl.querySelectorAll('.ioc-copy').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      const list = document.getElementById(btn.dataset.copy);
+      const items = Array.from(list.querySelectorAll('.ioc-chip')).map(function(c){ return c.textContent; }).join('\n');
+      copy(items).then(function(){
+        const orig = btn.textContent; btn.textContent = 'Copied';
+        setTimeout(function(){ btn.textContent = orig; }, 1200);
+      });
+    });
+  });
+  results.classList.add('show');
+});
+
+async function deriveKey(password, salt){
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name:'PBKDF2', salt: salt, iterations:150000, hash:'SHA-256' },
+    keyMaterial, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']
+  );
+}
+async function encryptText(bytes, password){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt);
+  const ciphertext = await crypto.subtle.encrypt({name:'AES-GCM', iv: iv}, key, bytes);
+  const payload = new Uint8Array(16+12+ciphertext.byteLength);
+  payload.set(salt,0); payload.set(iv,16); payload.set(new Uint8Array(ciphertext),28);
+  return payload;
+}
+async function decryptPayload(payload, password){
+  const salt = payload.slice(0,16);
+  const iv = payload.slice(16,28);
+  const ciphertext = payload.slice(28);
+  const key = await deriveKey(password, salt);
+  const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv: iv}, key, ciphertext);
+  return new Uint8Array(plain);
+}
+
+function embedBits(imageData, payloadBytes){
+  const data = imageData.data;
+  const lengthBytes = new Uint8Array(4);
+  new DataView(lengthBytes.buffer).setUint32(0, payloadBytes.length, false);
+  const fullBytes = new Uint8Array(4 + payloadBytes.length);
+  fullBytes.set(lengthBytes,0); fullBytes.set(payloadBytes,4);
+  let idx = 0;
+  for(let byteI=0; byteI<fullBytes.length; byteI++){
+    for(let bit=7; bit>=0; bit--){
+      const bitVal = (fullBytes[byteI] >> bit) & 1;
+      while(idx % 4 === 3) idx++;
+      data[idx] = (data[idx] & 0xFE) | bitVal;
+      idx++;
+    }
+  }
+  return imageData;
+}
+function extractBits(imageData){
+  const data = imageData.data;
+  let idx = 0;
+  function nextBit(){ while(idx % 4 === 3) idx++; const bit = data[idx] & 1; idx++; return bit; }
+  let length = 0;
+  for(let i=0;i<32;i++){ length = (length*2) + nextBit(); }
+  const maxCapacity = Math.floor(data.length/4*3/8) - 4;
+  if(length <= 0 || length > maxCapacity) throw new Error('No hidden message found in this image');
+  const bytes = new Uint8Array(length);
+  for(let byteI=0; byteI<length; byteI++){
+    let byte=0;
+    for(let b=0;b<8;b++){ byte = (byte*2) + nextBit(); }
+    bytes[byteI]=byte;
+  }
+  return bytes;
+}
+function capacityBytesForImage(w,h){
+  return Math.max(0, Math.floor((w*h*3 - 32)/8) - 44);
+}
+
+let hideImageData = null, hideImgW=0, hideImgH=0;
+const hideDrop = document.getElementById('hide-drop');
+const hideFile = document.getElementById('hide-file');
+const hideCanvas = document.createElement('canvas');
+
+function loadImageFile(file, onLoaded){
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = function(){ onLoaded(img); URL.revokeObjectURL(url); };
+  img.onerror = function(){ URL.revokeObjectURL(url); alert('That file is not an image this browser can open.'); };
+  img.src = url;
+}
+
+hideFile.addEventListener('change', ()=>{
+  const file = hideFile.files[0];
+  if(!file) return;
+  loadImageFile(file, function(img){
+    hideCanvas.width = img.width; hideCanvas.height = img.height;
+    const ctx = hideCanvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0,0,img.width,img.height);
+    ctx.drawImage(img,0,0);
+    hideImageData = ctx.getImageData(0,0,img.width,img.height);
+    hideImgW = img.width; hideImgH = img.height;
+
+    document.getElementById('hide-preview').style.display = 'flex';
+    document.getElementById('hide-preview-img').src = hideCanvas.toDataURL();
+    const cap = capacityBytesForImage(hideImgW, hideImgH);
+    document.getElementById('hide-preview-meta').textContent = img.width + '×' + img.height + 'px — capacity ≈ ' + cap.toLocaleString() + ' characters';
+    updateHideCharCount();
+    document.getElementById('hide-run').disabled = false;
+  });
+});
+
+function bundleSize(){
+  const f=picked;
+  const meta=JSON.stringify({m:0,f:f.map(x=>({n:x.name,s:x.size}))});
+  return 8+enc(meta).length+enc($('hide-text').value).length+f.reduce((n,x)=>n+x.size,0);
+}
+async function makeBundle(){
+  const msg=enc($('hide-text').value), files=picked;
+  const meta=enc(JSON.stringify({m:msg.length,f:files.map(x=>({n:x.name,s:x.size}))}));
+  const head=new Uint8Array(8); head.set(enc('SNT2')); new DataView(head.buffer).setUint32(4,meta.length);
+  return new Uint8Array(await new Blob([head,meta,msg,...files]).arrayBuffer());
+}
+const MAX=10*1048576;
+let picked=[];
+function updateHideCharCount(){
+  const el=$('hide-char-count');
+  if(!hideImageData){ el.textContent='Upload an image to start'; return; }
+  const used=bundleSize(), pix=capacityBytesForImage(hideImgW,hideImgH), over=used>MAX+4096, attach=used>pix;
+  el.textContent=over?size(used)+' is over the 10 MB limit':attach?size(used)+': too big for the pixels, so it will be attached to the image (easier to detect)':size(used)+' of '+size(pix)+' hidden in the pixels';
+  el.className='char-count'+(over?' over':'');
+  $('cap-bar').style.width=Math.min(100,used/(attach?MAX:pix)*100)+'%';
+  $('cap-bar').style.background=over?'var(--danger)':attach?'var(--warn)':'var(--violet)';
+}
+$('hide-text').addEventListener('input',updateHideCharCount);
+$('hide-files').addEventListener('change',updateHideCharCount);
+
+document.getElementById('hide-pw-toggle').addEventListener('click', ()=>{
+  const inp = document.getElementById('hide-password');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+  document.getElementById('hide-pw-toggle').textContent = inp.type === 'password' ? 'Show' : 'Hide';
+});
+
+document.getElementById('hide-run').addEventListener('click', async ()=>{
+  const status = document.getElementById('hide-status');
+  const results = document.getElementById('hide-results');
+  results.classList.remove('show');
+  const text = document.getElementById('hide-text').value;
+  const password = document.getElementById('hide-password').value;
+  if(!hideImageData){ status.style.display='flex'; status.className='status-line err'; status.textContent='Upload an image first.'; return; }
+  if(!text && !picked.length){ status.style.display='flex'; status.className='status-line err'; status.textContent='Add a file or a message to hide.'; return; }
+  if(!password){ status.style.display='flex'; status.className='status-line err'; status.textContent='Set a password.'; return; }
+  const used = bundleSize(), attach = used > capacityBytesForImage(hideImgW, hideImgH);
+  if(used > MAX+4096){ status.style.display='flex'; status.className='status-line err'; status.textContent='Files are over the 10 MB limit.'; return; }
+
+  status.style.display='flex'; status.className='status-line'; status.innerHTML='<span class="spinner"></span> Encrypting and embedding…';
+  try{
+    const payload = await encryptText(await makeBundle(), password);
+    const copy = new ImageData(new Uint8ClampedArray(hideImageData.data), hideImgW, hideImgH);
+    if(!attach) embedBits(copy, payload);
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = hideImgW; outCanvas.height = hideImgH;
+    outCanvas.getContext('2d').putImageData(copy,0,0);
+    outCanvas.toBlob(function(blob){
+      if(attach){ const t=new Uint8Array(8); t.set(enc('SNTA')); new DataView(t.buffer).setUint32(4,payload.length); blob=new Blob([blob,payload,t],{type:'image/png'}); }
+      const url = URL.createObjectURL(blob);
+      document.getElementById('hide-result-img').src = url;
+      document.getElementById('hide-download').href = url;
+      status.style.display='none';
+      results.classList.add('show');
+    }, 'image/png');
+  }catch(err){
+    status.className='status-line err'; status.textContent = 'Something went wrong: ' + err.message;
+  }
+});
+
+['dragover','dragleave','drop'].forEach(function(evt){
+  hideDrop.addEventListener(evt, function(e){
+    e.preventDefault();
+    if(evt==='dragover') hideDrop.classList.add('drag');
+    if(evt==='dragleave'||evt==='drop') hideDrop.classList.remove('drag');
+    if(evt==='drop' && e.dataTransfer.files[0]){ hideFile.files = e.dataTransfer.files; hideFile.dispatchEvent(new Event('change')); }
+  });
+});
+
+let revealImageData = null;
+const revealDrop = document.getElementById('reveal-drop');
+const revealFile = document.getElementById('reveal-file');
+const revealCanvas = document.createElement('canvas');
+
+revealFile.addEventListener('change', ()=>{
+  const file = revealFile.files[0];
+  if(!file) return;
+  loadImageFile(file, function(img){
+    revealCanvas.width = img.width; revealCanvas.height = img.height;
+    const ctx = revealCanvas.getContext('2d');
+    ctx.drawImage(img,0,0);
+    revealImageData = ctx.getImageData(0,0,img.width,img.height);
+    document.getElementById('reveal-preview').style.display = 'flex';
+    document.getElementById('reveal-preview-img').src = revealCanvas.toDataURL();
+    document.getElementById('reveal-preview-meta').textContent = img.width + '×' + img.height + 'px';
+    document.getElementById('reveal-run').disabled = false;
+  });
+});
+['dragover','dragleave','drop'].forEach(function(evt){
+  revealDrop.addEventListener(evt, function(e){
+    e.preventDefault();
+    if(evt==='dragover') revealDrop.classList.add('drag');
+    if(evt==='dragleave'||evt==='drop') revealDrop.classList.remove('drag');
+    if(evt==='drop' && e.dataTransfer.files[0]){ revealFile.files = e.dataTransfer.files; revealFile.dispatchEvent(new Event('change')); }
+  });
+});
+document.getElementById('reveal-pw-toggle').addEventListener('click', ()=>{
+  const inp = document.getElementById('reveal-password');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+  document.getElementById('reveal-pw-toggle').textContent = inp.type === 'password' ? 'Show' : 'Hide';
+});
+
+document.getElementById('reveal-run').addEventListener('click', async ()=>{
+  const status = document.getElementById('reveal-status');
+  const output = document.getElementById('reveal-output');
+  output.style.display = 'none'; $('reveal-files').innerHTML='';
+  const password = document.getElementById('reveal-password').value;
+  if(!revealImageData){ status.style.display='flex'; status.className='status-line err'; status.textContent='Upload an image first.'; return; }
+  if(!password){ status.style.display='flex'; status.className='status-line err'; status.textContent='Enter the password.'; return; }
+  status.style.display='flex'; status.className='status-line'; status.innerHTML='<span class="spinner"></span> Extracting and decrypting…';
+  try{
+    const raw=new Uint8Array(await revealFile.files[0].arrayBuffer()), tail=raw.slice(-8);
+    const payload = dec(tail.slice(0,4))==='SNTA' ? raw.slice(raw.length-8-new DataView(tail.buffer).getUint32(4), raw.length-8) : extractBits(revealImageData);
+    const plain = await decryptPayload(payload, password);
+    status.style.display='none';
+    showBundle(plain);
+  }catch(err){
+    status.className='status-line err';
+    status.textContent = "Wrong password, or this image doesn't contain a Sentry-hidden message.";
+  }
+});
+
+function show(id,list){ renderFindings($(id),list); }
+function link(blob,name,text){ const a=document.createElement('a'); a.className='btn btn-ghost'; a.href=URL.createObjectURL(blob); a.download=name; a.textContent=text; return a; }
+function showBundle(b){
+  const out=$('reveal-output'); let msg=dec(b);
+  if(msg.startsWith('SNT2')){
+    const n=new DataView(b.buffer,b.byteOffset).getUint32(4), meta=JSON.parse(dec(b.slice(8,8+n)));
+    let p=8+n; msg=dec(b.slice(p,p+=meta.m));
+    meta.f.forEach(f=>$('reveal-files').appendChild(link(new Blob([b.slice(p,p+=f.s)]),f.n,'Download '+f.n+' ('+size(f.s)+')')));
+  }
+  out.textContent=msg; out.style.display=msg?'block':'none';
+}
+
+// CSP: presence alone no longer passes
+const csp=HEADER_CHECKS[1];
+csp.test=v=>{ if(!v) return false; const d={}; v.toLowerCase().split(';').forEach(p=>{const [k,...r]=p.trim().split(/\s+/); if(k) d[k]=r;});
+  const s=d['script-src']||d['default-src']; if(!s) return false;
+  const strict=s.some(x=>/^'(nonce-|sha\d|strict-dynamic)/.test(x));
+  return !s.some(x=>x==="'unsafe-eval'"||(!strict&&["*","https:","http:","data:","'unsafe-inline'"].includes(x))); };
+csp.warnTest=v=>!!v;
+csp.warn="Present but weak: scripts allow unsafe-inline, unsafe-eval or broad sources, or nothing restricts them.";
+
+// IAM and S3 policies
+const RISKY=['iam:PassRole','iam:CreatePolicyVersion','iam:AttachUserPolicy','iam:AttachRolePolicy','iam:PutUserPolicy','iam:PutRolePolicy','iam:CreateAccessKey','iam:UpdateAssumeRolePolicy'];
+const glob=p=>new RegExp('^'+p.replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.')+'$','i');
+function checkPolicy(doc){
+  const out=[], arr=x=>x===undefined?[]:[].concat(x);
+  if(!doc||!doc.Statement) return [F('fail','No Statement found','Paste a complete policy document.')];
+  arr(doc.Statement).forEach((s,i)=>{
+    if(s.Effect!=='Allow') return;
+    const at=(s.Sid||'Statement '+(i+1))+': ', A=arr(s.Action), R=arr(s.Resource), P=s.Principal;
+    const pub=P==='*'||(P&&arr(P.AWS).includes('*'));
+    const add=(l,t,d)=>out.push(F(l,at+t,d));
+    if(pub) add(s.Condition?'warn':'fail','public principal',s.Condition?'Anyone matching the condition gets access. Confirm the condition is restrictive.':'Anyone can use this. Name specific principals, or add a condition such as aws:PrincipalOrgID.');
+    if(s.NotAction) add('fail','Allow with NotAction','This grants everything except the listed actions. List allowed actions instead.');
+    if(s.NotResource) add('warn','Allow with NotResource','New resources are included automatically. List allowed ARNs instead.');
+    if(A.includes('*')) add('fail','every action allowed','Replace "*" with the specific actions this identity needs.');
+    else A.filter(a=>a.endsWith(':*')).forEach(a=>add('warn','service wildcard '+a,'List only the actions in use; IAM Access Analyzer can help.'));
+    const hit=RISKY.filter(r=>A.some(a=>a!=='*'&&glob(a).test(r)));
+    if(hit.length) add(R.includes('*')?'fail':'warn','privilege escalation path',hit.join(', ')+'. Limit to specific ARNs; for PassRole add an iam:PassedToService condition.');
+    if(R.includes('*')) add('warn','all resources','Scope Resource to specific ARNs where the action supports it.');
+  });
+  return out.length?out:[F('pass','No issues matched','None of these rules fired. This is not a full audit.')];
+}
+
+// CloudTrail
+function parseTrail(t){ let j; try{ j=JSON.parse(t); }catch(e){ j=t.split('\n').filter(l=>l.trim()).map(l=>JSON.parse(l)); } return [].concat(j.Records||j); }
+function triage(events){
+  const out=[];
+  events.forEach(e=>{
+    const n=e.eventName||'', q=JSON.stringify(e.requestParameters||{}), u=e.userIdentity||{};
+    const where=[u.userName||u.type||'unknown identity', e.sourceIPAddress, e.eventTime].filter(Boolean).join(', ');
+    const add=(l,t)=>out.push(F(l,t+' ('+(n||'event')+')',where));
+    if(u.type==='Root'&&e.eventType!=='AwsServiceEvent') add('fail','Root account activity');
+    if(/^(StopLogging|DeleteTrail|UpdateTrail|PutEventSelectors|DeleteFlowLogs|DeleteDetector)$/.test(n)) add('fail','Logging or detection changed');
+    if(n==='ConsoleLogin'){ if((e.responseElements||{}).ConsoleLogin==='Failure') add('warn','Failed console sign-in'); else if((e.additionalEventData||{}).MFAUsed==='No'&&u.type!=='AssumedRole') add('warn','Console sign-in without MFA (check federation)'); }
+    if(n==='AuthorizeSecurityGroupIngress'&&/0\.0\.0\.0\/0|::\/0/.test(q)) add('fail','Security group opened to the internet');
+    if(/AdministratorAccess/.test(q)&&/^Attach/.test(n)) add('fail','Administrator access attached');
+    if(n==='CreateAccessKey') add('warn','New access key');
+    if(/^(PutBucketPolicy|PutBucketAcl|DeleteBucketPublicAccessBlock|DeletePublicAccessBlock)$/.test(n)) add('warn','S3 access controls changed');
+    if(/AccessDenied|Unauthorized/.test(e.errorCode||'')) add('warn','Access denied');
+  });
+  out.sort((a,b)=>(a.level==='fail'?0:1)-(b.level==='fail'?0:1));
+  return out.length?out:[F('pass','Nothing flagged in '+events.length+' events','None of these rules fired.')];
+}
+function wire(id,fn,sample){
+  $(id+'-sample').onclick=()=>$(id+'-in').value=JSON.stringify(sample,null,2);
+  $(id+'-run').onclick=()=>{ try{ show(id+'-out',fn($(id+'-in').value)); }catch(e){ show(id+'-out',[F('fail','Could not read that JSON',e.message)]); } };
+}
+wire('iam',t=>checkPolicy(JSON.parse(t)),{Version:'2012-10-17',Statement:[{Sid:'Deploy',Effect:'Allow',Action:['iam:PassRole','s3:*'],Resource:'*'},{Sid:'PublicRead',Effect:'Allow',Principal:'*',Action:'s3:GetObject',Resource:'arn:aws:s3:::example-bucket/*'}]});
+wire('trail',t=>triage(parseTrail(t)),{Records:[{eventName:'StopLogging',userIdentity:{type:'Root'},sourceIPAddress:'203.0.113.7'},{eventName:'AuthorizeSecurityGroupIngress',userIdentity:{userName:'dev'},requestParameters:{cidrIp:'0.0.0.0/0'}}]});
+
+// File inspector
+function exif(b,start){
+  const d=new DataView(b.buffer,start), le=d.getUint16(0)===0x4949, u16=o=>d.getUint16(o,le), u32=o=>d.getUint32(o,le), out=[];
+  const ifd=o=>{ const t={}; for(let i=0,n=u16(o);i<n;i++){ const e=o+2+i*12; t[u16(e)]=e; } return t; };
+  const str=e=>{ const n=u32(e+4), o=n>4?u32(e+8):e+8; return dec(b.slice(start+o,start+o+n)).replace(/\0/g,'').trim(); };
+  const rat=(e,i=0)=>{ const o=u32(e+8)+i*8; return u32(o)/u32(o+4); };
+  const z=ifd(u32(4)), x=z[0x8769]?ifd(u32(z[0x8769]+8)):{};
+  const add=(t,tag,label)=>{ if(t[tag]) out.push(F('warn',label,str(t[tag]))); };
+  add(z,0x10F,'Device maker'); add(z,0x110,'Device model'); add(x,0xA434,'Lens'); add(x,0x9003,'Taken on'); add(x,0x9004,'Digitised on'); add(z,0x132,'Last changed'); add(z,0x131,'Software used'); add(z,0x13B,'Artist');
+  if(z[0x8825]){ const g=ifd(u32(z[0x8825]+8));
+    if(g[1]&&g[2]&&g[3]&&g[4]){ const deg=(e,r)=>(rat(e)+rat(e,1)/60+rat(e,2)/3600)*(/[SW]/.test(str(r))?-1:1); gps(out,deg(g[2],g[1]),deg(g[4],g[3])); }
+    if(g[6]) out.push(F('warn','Altitude',rat(g[6]).toFixed(1)+' m')); }
+  return out;
+}
+let place=null;
+function gps(out,lat,lon){ if(!isFinite(lat)||!isFinite(lon)) return; place=[lat.toFixed(6),lon.toFixed(6)];
+  out.unshift(F('fail','Location saved in this file','Latitude '+place[0]+', longitude '+place[1])); }
+function findExif(b,t){
+  const re=/(?:Exif\0\0|EXIF[\s\S]{4}(?:Exif\0\0)?|eXIf)(II\*\0|MM\0\*)/, m=re.exec(t);
+  return m?exif(b,m.index+m[0].length-4):[];
+}
+function video(b,t){
+  const out=[], d=new DataView(b.buffer), labels={make:'Device maker',model:'Device model',software:'Software used',creationdate:'Recorded on'};
+  const m=t.indexOf('mvhd'); if(m>0){ const s=b[m+4]?Number(d.getBigUint64(m+8)):d.getUint32(m+8); if(s>2082844800) out.push(F('warn','Created on',new Date((s-2082844800)*1000).toUTCString())); }
+  const k=t.indexOf('keys'), l=t.indexOf('ilst',k);
+  if(k>0&&l>0){ const names=[]; for(let i=0,p=k+12,n=d.getUint32(k+8);i<n&&i<50;i++){ const len=d.getUint32(p); names.push(t.slice(p+8,p+len)); p+=len; }
+    for(let p=l+4,end=l-4+d.getUint32(l-4);p+24<=end;){ const len=d.getUint32(p); if(len<24) break; const key=(names[d.getUint32(p+4)-1]||'').split('.').pop(); if(labels[key]) out.push(F('warn',labels[key],dec(b.slice(p+24,p+len)))); p+=len; } }
+  const g=t.match(/([+-]\d{2}\.\d+)([+-]\d{3}\.\d+)/); if(g) gps(out,+g[1],+g[2]);
+  return out;
+}
+let inspected=null;
+$('insp-file').onclick=e=>e.target.value='';
+$('insp-file').onchange=async ev=>{
+  const file=ev.target.files[0]; if(!file) return;
+  show('insp-out',[F('warn','Reading file…',file.name)]); $('insp-strip').hidden=true;
+  try{
+  const b=new Uint8Array(await file.arrayBuffer()), d=new DataView(b.buffer), hex=[...b.slice(0,8)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const sig=[['89504e47','PNG',/png$/],['ffd8ff','JPEG',/jpe?g$/],['47494638','GIF',/gif$/],['25504446','PDF',/pdf$/],['504b0304','ZIP or Office',/(zip|docx|xlsx|pptx|apk|jar|odt)$/],['52494646','WEBP or RIFF media',/(webp|wav|avi)$/],['4d5a','Windows executable',/(exe|dll)$/],['7f454c46','Linux executable',/(elf|so|bin)$/]].find(s=>hex.startsWith(s[0]));
+  place=null; $('insp-map').hidden=true;
+  const out=[F('pass',file.name,size(file.size)+', detected type: '+(sig?sig[1]:'not recognised'))];
+  if(sig&&!sig[2].test(file.name.toLowerCase())) out.push(F('fail','Extension does not match content','The content is '+sig[1]+'.'));
+  let end=0;
+  try{
+    if(sig&&sig[1]==='PNG'){ for(let p=8;p+12<=b.length;){ const n=d.getUint32(p), t=dec(b.slice(p+4,p+8));
+      if(/^(tEXt|iTXt|zTXt)$/.test(t)) out.push(F('warn','PNG text metadata',dec(b.slice(p+8,p+8+Math.min(n,120))).replace(/\0/g,' ')));
+      p+=12+n; if(t==='IEND'){ end=p; break; } } }
+    if(sig&&sig[1]==='JPEG'){ let p=2; while(p+4<b.length&&b[p]===255&&b[p+1]!==0xDA){ p+=2+d.getUint16(p+2); }
+      for(;p+1<b.length;p++) if(b[p]===255&&b[p+1]===0xD9){ end=p+2; break; } }
+    const t=new TextDecoder('latin1').decode(b);
+    if(t.slice(4,8)==='ftyp'){ out[0]=F('pass',file.name,size(file.size)+', video or HEIC photo'); out.push(...video(b,t)); }
+    out.push(...findExif(b,t));
+  }catch(e){ out.push(F('warn','Metadata is damaged or unusual','Some details could not be read.')); }
+  if(end&&end<b.length) out.push(F('fail','Extra data after the image ends',size(b.length-end)+' appended. This can be a hidden file, or harmless camera data.'));
+  if(sig&&sig[1]==='PDF'){ const t=dec(b); for(const k of ['Author','Creator','Producer','Title']){ const m=t.match(new RegExp('/'+k+'\\s*\\(([^)]{1,100})\\)')); if(m) out.push(F('warn','PDF '+k,m[1])); } }
+  if(window.crypto&&crypto.subtle) out.push(F('pass','SHA-256',[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('')));
+  if(!out.some(f=>/Device|Location|Taken|Created|Recorded/.test(f.title))) out.push(F('pass','No device, date or location found','WhatsApp, social apps and screenshots usually remove these. Try the original file straight from the camera. Files do not record the sender or an IP address.')); if(0) out.push(F('pass','Nothing flagged','These checks do not detect LSB steganography.'));
+  show('insp-out',out);
+  if(place){ $('insp-map').href='https://www.google.com/maps?q='+place.join(','); $('insp-map').hidden=false; }
+  inspected=sig&&/PNG|JPEG|WEBP/.test(sig[1])?file:null; $('insp-strip').hidden=!inspected;
+  }catch(e){ show('insp-out',[F('fail','Could not inspect this file',e.message)]); }
+};
+$('insp-strip').onclick=async()=>{
+  const img=await createImageBitmap(inspected), c=document.createElement('canvas'); c.width=img.width; c.height=img.height; c.getContext('2d').drawImage(img,0,0);
+  const type=['image/png','image/webp'].includes(inspected.type)?inspected.type:'image/jpeg';
+  c.toBlob(x=>link(x,'clean-'+inspected.name,'').click(),type,0.95);
+};
+['iam','trail'].forEach(k=>$(k+'-in').addEventListener('input',()=>$(k+'-out').innerHTML=''));
+document.querySelectorAll('.subtab').forEach(t=>{t.tabIndex=0;t.setAttribute('role','button');});
+document.querySelectorAll('.nav-item,.subtab').forEach(n=>n.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); n.click(); } }));
+
+const menu=on=>{ document.body.classList.toggle('menu-open',on); $('menu').setAttribute('aria-expanded',on); };
+$('menu').onclick=()=>menu(true); $('scrim').onclick=()=>menu(false);
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') menu(false); });
+document.querySelectorAll('.nav-item').forEach(n=>n.addEventListener('click',()=>{ $('mtitle').textContent=n.textContent.trim(); menu(false); window.scrollTo(0,0); }));
+document.querySelectorAll('.subtab').forEach(n=>n.addEventListener('click',()=>window.scrollTo(0,0)));
+function showText(text){
+  $('modal-title').textContent='Copy this text'; $('modal-analogy').textContent='Copying was blocked here, so select the text above.';
+  $('modal-body').textContent=text; $('modal-body').style.cssText='white-space:pre-wrap;max-height:50vh;overflow:auto;user-select:all';
+  $('modal-overlay').classList.add('show');
+}
+document.querySelectorAll('.qmark').forEach(q=>q.addEventListener('click',()=>{ $('modal-body').style.cssText=''; }));
+const native=navigator.clipboard;
+const copy=t=>(native?native.writeText(t):Promise.reject()).catch(e=>{ showText(t); throw e; });
+if(window.self!==window.top) document.querySelector('main').insertAdjacentHTML('afterbegin','<div class="notice">Preview mode: downloads, copying and the breach lookup may be blocked. Download the file and open it in your browser to use everything.</div>');
+
+function drawPicked(){
+  $('picked').innerHTML='';
+  picked.forEach((f,i)=>{ const x=document.createElement('button'); x.type='button'; x.className='btn btn-ghost'; x.style.margin='0 8px 10px 0'; x.textContent=f.name+' ('+size(f.size)+')  ✕'; x.setAttribute('aria-label','Remove '+f.name); x.onclick=()=>{ picked.splice(i,1); drawPicked(); }; $('picked').appendChild(x); });
+  updateHideCharCount();
+}
+$('hide-files').addEventListener('change',e=>{ for(const f of e.target.files) if(!picked.some(p=>p.name===f.name&&p.size===f.size&&p.lastModified===f.lastModified)) picked.push(f); e.target.value=''; drawPicked(); });
+</script>
+</body>
+</html>
