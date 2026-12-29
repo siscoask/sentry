@@ -657,7 +657,7 @@ Server: nginx/1.24.0
           </div>
 
           <div style="margin-top:20px;">
-            <label for="hide-files">Files to hide (any type, including zip)</label><input type="file" id="hide-files" multiple><div id="picked"></div><div class="cap"><i id="cap-bar"></i></div><label for="hide-text">Secret message (optional)</label>
+            <label for="hide-files">Files to hide (any type, including zip)</label><input type="file" id="hide-files" multiple><div id="picked"></div><p class="hint">Up to 100 MB. Large files are attached after the image, which is easier to detect, and are too big for most email.</p><div class="cap"><i id="cap-bar"></i></div><label for="hide-text">Secret message (optional)</label>
             <textarea id="hide-text" rows="4" placeholder="What do you want to hide?"></textarea>
             <div class="char-count" id="hide-char-count">Upload an image to see capacity</div>
           </div>
@@ -1237,14 +1237,12 @@ async function encryptText(bytes, password){
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(password, salt);
   const ciphertext = await crypto.subtle.encrypt({name:'AES-GCM', iv: iv}, key, bytes);
-  const payload = new Uint8Array(16+12+ciphertext.byteLength);
-  payload.set(salt,0); payload.set(iv,16); payload.set(new Uint8Array(ciphertext),28);
-  return payload;
-}
+  return new Blob([salt, iv, ciphertext]);
+  }
 async function decryptPayload(payload, password){
   const salt = payload.slice(0,16);
   const iv = payload.slice(16,28);
-  const ciphertext = payload.slice(28);
+  const ciphertext = payload.subarray(28);
   const key = await deriveKey(password, salt);
   const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv: iv}, key, ciphertext);
   return new Uint8Array(plain);
@@ -1331,13 +1329,13 @@ async function makeBundle(){
   const head=new Uint8Array(8); head.set(enc('SNT2')); new DataView(head.buffer).setUint32(4,meta.length);
   return new Uint8Array(await new Blob([head,meta,msg,...files]).arrayBuffer());
 }
-const MAX=10*1048576;
+const MAX=100*1048576, LIMIT=MAX/1048576+' MB';
 let picked=[];
 function updateHideCharCount(){
   const el=$('hide-char-count');
   if(!hideImageData){ el.textContent='Upload an image to start'; return; }
   const used=bundleSize(), pix=capacityBytesForImage(hideImgW,hideImgH), over=used>MAX+4096, attach=used>pix;
-  el.textContent=over?size(used)+' is over the 10 MB limit':attach?size(used)+': too big for the pixels, so it will be attached to the image (easier to detect)':size(used)+' of '+size(pix)+' hidden in the pixels';
+  el.textContent=over?size(used)+' is over the '+LIMIT+' limit':attach?size(used)+': too big for the pixels, so it will be attached to the image (easier to detect)':size(used)+' of '+size(pix)+' hidden in the pixels';
   el.className='char-count'+(over?' over':'');
   $('cap-bar').style.width=Math.min(100,used/(attach?MAX:pix)*100)+'%';
   $('cap-bar').style.background=over?'var(--danger)':attach?'var(--warn)':'var(--violet)';
@@ -1361,18 +1359,20 @@ document.getElementById('hide-run').addEventListener('click', async ()=>{
   if(!text && !picked.length){ status.style.display='flex'; status.className='status-line err'; status.textContent='Add a file or a message to hide.'; return; }
   if(!password){ status.style.display='flex'; status.className='status-line err'; status.textContent='Set a password.'; return; }
   const used = bundleSize(), attach = used > capacityBytesForImage(hideImgW, hideImgH);
-  if(used > MAX+4096){ status.style.display='flex'; status.className='status-line err'; status.textContent='Files are over the 10 MB limit.'; return; }
+  if(used > MAX+4096){ status.style.display='flex'; status.className='status-line err'; status.textContent='Files are over the '+LIMIT+' limit.'; return; }
 
-  status.style.display='flex'; status.className='status-line'; status.innerHTML='<span class="spinner"></span> Encrypting and embedding…';
+  status.style.display='flex'; status.className='status-line'; status.innerHTML='<span class="spinner"></span> Reading and encrypting. Large files can take a while…';
   try{
     const payload = await encryptText(await makeBundle(), password);
     const copy = new ImageData(new Uint8ClampedArray(hideImageData.data), hideImgW, hideImgH);
-    if(!attach) embedBits(copy, payload);
+    if(!attach) embedBits(copy, new Uint8Array(await payload.arrayBuffer()));
     const outCanvas = document.createElement('canvas');
     outCanvas.width = hideImgW; outCanvas.height = hideImgH;
     outCanvas.getContext('2d').putImageData(copy,0,0);
     outCanvas.toBlob(function(blob){
-      if(attach){ const t=new Uint8Array(8); t.set(enc('SNTA')); new DataView(t.buffer).setUint32(4,payload.length); blob=new Blob([blob,payload,t],{type:'image/png'}); }
+      if(attach){ const t=new Uint8Array(8); t.set(enc('SNTA')); new DataView(t.buffer).setUint32(4,payload.size); blob=new Blob([blob,payload,t],{type:'image/png'}); }
+      if(!blob){ status.className='status-line err'; status.textContent='Could not build the image. This device may be out of memory.'; return; }
+      const old=$('hide-download').href; if(old.startsWith('blob:')) URL.revokeObjectURL(old);
       const url = URL.createObjectURL(blob);
       document.getElementById('hide-result-img').src = url;
       document.getElementById('hide-download').href = url;
@@ -1380,7 +1380,7 @@ document.getElementById('hide-run').addEventListener('click', async ()=>{
       results.classList.add('show');
     }, 'image/png');
   }catch(err){
-    status.className='status-line err'; status.textContent = 'Something went wrong: ' + err.message;
+    status.className='status-line err'; status.textContent = 'Could not hide the files. This device may be out of memory: try smaller files or a computer. (' + err.message + ')';
   }
 });
 
@@ -1429,31 +1429,31 @@ document.getElementById('reveal-pw-toggle').addEventListener('click', ()=>{
 document.getElementById('reveal-run').addEventListener('click', async ()=>{
   const status = document.getElementById('reveal-status');
   const output = document.getElementById('reveal-output');
-  output.style.display = 'none'; $('reveal-files').innerHTML='';
+  output.style.display = 'none'; $('reveal-files').querySelectorAll('a').forEach(a=>URL.revokeObjectURL(a.href)); $('reveal-files').innerHTML='';
   const password = document.getElementById('reveal-password').value;
   if(!revealImageData){ status.style.display='flex'; status.className='status-line err'; status.textContent='Upload an image first.'; return; }
   if(!password){ status.style.display='flex'; status.className='status-line err'; status.textContent='Enter the password.'; return; }
   status.style.display='flex'; status.className='status-line'; status.innerHTML='<span class="spinner"></span> Extracting and decrypting…';
   try{
     const raw=new Uint8Array(await revealFile.files[0].arrayBuffer()), tail=raw.slice(-8);
-    const payload = dec(tail.slice(0,4))==='SNTA' ? raw.slice(raw.length-8-new DataView(tail.buffer).getUint32(4), raw.length-8) : extractBits(revealImageData);
+    const payload = dec(tail.slice(0,4))==='SNTA' ? raw.subarray(raw.length-8-new DataView(tail.buffer).getUint32(4), raw.length-8) : extractBits(revealImageData);
     const plain = await decryptPayload(payload, password);
     status.style.display='none';
     showBundle(plain);
   }catch(err){
     status.className='status-line err';
-    status.textContent = "Wrong password, or this image doesn't contain a Sentry-hidden message.";
+    status.textContent = (err.name==='OperationError' || /No hidden message/.test(err.message)) ? "Wrong password, or this image doesn't contain a Sentry-hidden message." : 'Could not open it. This device may be out of memory. (' + err.message + ')';
   }
 });
 
 function show(id,list){ renderFindings($(id),list); }
 function link(blob,name,text){ const a=document.createElement('a'); a.className='btn btn-ghost'; a.href=URL.createObjectURL(blob); a.download=name; a.textContent=text; return a; }
 function showBundle(b){
-  const out=$('reveal-output'); let msg=dec(b);
-  if(msg.startsWith('SNT2')){
-    const n=new DataView(b.buffer,b.byteOffset).getUint32(4), meta=JSON.parse(dec(b.slice(8,8+n)));
-    let p=8+n; msg=dec(b.slice(p,p+=meta.m));
-    meta.f.forEach(f=>$('reveal-files').appendChild(link(new Blob([b.slice(p,p+=f.s)]),f.n,'Download '+f.n+' ('+size(f.s)+')')));
+  const out=$('reveal-output'), snt=dec(b.subarray(0,4))==='SNT2'; let msg=snt?'':dec(b);
+  if(snt){
+    const n=new DataView(b.buffer,b.byteOffset).getUint32(4), meta=JSON.parse(dec(b.subarray(8,8+n)));
+    let p=8+n; msg=dec(b.subarray(p,p+=meta.m));
+    meta.f.forEach(f=>$('reveal-files').appendChild(link(new Blob([b.subarray(p,p+=f.s)]),f.n,'Download '+f.n+' ('+size(f.s)+')')));
   }
   out.textContent=msg; out.style.display=msg?'block':'none';
 }
